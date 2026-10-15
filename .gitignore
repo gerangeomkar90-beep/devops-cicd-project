@@ -1,10 +1,21 @@
-venv/
-__pycache__/
-.pytest_cache/
-*.pyc
-.env
-.git/
+@"
 
-terraform/.terraform/
-terraform/*.tfstate
-terraform/*.tfstate.*
+# Python virtual environments
+.venv/
+venv/
+
+# Secrets and credentials
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Terraform generated files and secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+crash.log
+"@ | Add-Content .gitignore
+# Local backups
+app_backup/
