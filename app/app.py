@@ -1,8 +1,9 @@
+﻿import os
 from flask import Flask, render_template, request, redirect, url_for, session, flash
 from datetime import datetime
 
 app = Flask(__name__)
-app.secret_key = "change-this-secret-key-before-production"
+app.secret_key = os.environ.get("FLASK_SECRET_KEY", "local-development-only")
 
 MENU = [
     {"id": 1, "name": "Maharashtrian Mini Thali", "category": "Lunch", "price": 129, "tag": "Bestseller", "desc": "Chapati, seasonal bhaji, dal, rice, pickle", "image": "https://images.unsplash.com/photo-1546833999-b9f581a1996d?auto=format&fit=crop&w=900&q=85"},
@@ -12,6 +13,11 @@ MENU = [
     {"id": 5, "name": "Poha Breakfast Box", "category": "Breakfast", "price": 69, "tag": "Fresh morning", "desc": "Indori-style poha, sev, lemon and coriander", "image": "https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=900&q=85"},
     {"id": 6, "name": "Idli Sambar Combo", "category": "Breakfast", "price": 89, "tag": "Light & tasty", "desc": "Soft idlis, hot sambar and coconut chutney", "image": "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?auto=format&fit=crop&w=900&q=85"},
 ]
+
+
+@app.route("/health", methods=["GET"])
+def health():
+    return {"status": "healthy"}, 200
 
 def cart_items():
     cart = session.get("cart", {})
@@ -71,4 +77,6 @@ def checkout():
     return redirect(url_for("home") + "#cart")
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    app.run(host="0.0.0.0", port=5000, debug=False)
+
+

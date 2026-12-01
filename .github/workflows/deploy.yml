@@ -1,0 +1,103 @@
+
+New-Item -ItemType Directory -Force ".github/workflows" | Out-Null
+
+@'
+name: GharKa Food Delivery CI/CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-south-1
+  ECR_REPOSITORY: food-delivery-app
+  EC2_INSTANCE_ID: i-09673def8397d152e
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r app/requirements.txt
+
+      - name: Run tests
+        run: python -m pytest app/tests/ -v
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::726014480155:role/GitHubActionsFoodDeliveryRole
+          aws-region: ap-south-1
+
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t $REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
+          docker push $REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+
+      - name: Deploy to EC2
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        shell: bash
+        run: |
+          IMAGE="$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --parameters "commands=[
+            \"aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $REGISTRY\",
+            \"docker pull $IMAGE\",
+            \"docker rm -f gharka-tiffin || true\",
+            \"docker run -d --name gharka-tiffin --restart unless-stopped -p 80:5000 -e FLASK_SECRET_KEY=\\$(openssl rand -hex 32) $IMAGE\",
+            \"sleep 5\",
+            \"curl -f http://localhost/health\"
+            ]" \
+            --query Command.CommandId \
+            --output text)
+
+          for i in {1..30}; do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || true)
+
+            if [ "$STATUS" = "Success" ]; then
+              echo "Deployment successful"
+              exit 0
+            fi
+
+            if [[ "$STATUS" == "Failed" || "$STATUS" == "Cancelled" || "$STATUS" == "TimedOut" ]]; then
+              aws ssm get-command-invocation \
+                --command-id "$COMMAND_ID" \
+                --instance-id "$EC2_INSTANCE_ID"
+              exit 1
+            fi
+            sleep 5
+          done
+
+          echo "Deployment timed out"
+          exit 1
+'@ | Set-Content -Path ".github/workflows/deploy.yml" -Encoding utf8
+
+Write-Host "Workflow file created:"
+Get-Content ".github/workflows/deploy.yml"
